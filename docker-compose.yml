@@ -10,7 +10,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./db/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${PG_PORT}:5432"
     deploy:
       resources:
         limits:
