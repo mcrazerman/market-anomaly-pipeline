@@ -15,5 +15,6 @@ def get_conn() -> psycopg.Connection:
         user=os.environ["PG_USER"],
         password=os.environ["PG_PASSWORD"],
         connect_timeout=10,
-        application_name="moex_loader"
+        application_name="moex_loader",
+        autocommit=True
     )
