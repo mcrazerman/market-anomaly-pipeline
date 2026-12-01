@@ -6,6 +6,7 @@ from loaders.db import get_conn
 import argparse
 import sys
 from datetime import date
+from psycopg import sql
 
 # def load_day(date:str):
 #     res = fetch_history()
@@ -38,30 +39,57 @@ def load_day(trade_date: date):
         if res["total"] == 0:
             print(f"{trade_date} пустой: TOTAL=0, нечего грузить")
             return
-        cols_indexes = {c: i for i, c in enumerate(res["columns"])}
+        cols_indexes = {c.lower(): i for i, c in enumerate(res["columns"])}
         groups = defaultdict(int)
         for row in res["data"]:
-            groups[(row[cols_indexes["TRADEDATE"]], row[cols_indexes["SECID"]])] += 1
+            groups[(row[cols_indexes["tradedate"]], row[cols_indexes["secid"]])] += 1
         if len(groups) != len(res["data"]):
-            raise IssIntegrityError(
-                f"Число уникальных (TRADEDATE, SECID) меньше числа строк полученных из источника -> {len(groups)} < {len(res['data'])}"
-            )
+            error_msg = f"Число уникальных (TRADEDATE, SECID) меньше числа строк полученных из источника -> {len(groups)} < {len(res['data'])}\n. Дубли:\n"
+            dups = [(key, count) for key, count in groups.items() if count > 1]
+            for d in dups:
+                error_msg += f"   {d[0]}:{d[1]} раз\n"
+            raise IssIntegrityError(error_msg)
         with get_conn() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     "select c.column_name "
                     "from information_schema.columns c "
-                    "where c.table_schema = 'raw' and c.table_name = 'history_daily' and c.column_name  not in ('loaded_at') order by c.ordinal_position"
+                    "where c.table_schema = 'raw' and c.table_name = 'history_daily' and c.column_name not in ('loaded_at') order by c.ordinal_position"
                 )
                 rows = cur.fetchall()
-                print("Hello world!")
+                agreed_cols = [r[0] for r in rows]
+        cols_absent = set(agreed_cols).difference(set(cols_indexes.keys()))
+        if cols_absent:
+            raise IssIntegrityError(f"В источнике нет колонок {list(cols_absent)}")
+        new_cols = set(cols_indexes.keys()).difference(set(agreed_cols))
+        if new_cols:
+            print(f"В источнике есть колонки, которых нет в БД -> {list(new_cols)}")
+        with get_conn() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "CREATE TEMP TABLE tmp_history_daily (LIKE raw.history_daily INCLUDING DEFAULTS) ON COMMIT DROP"
+                    )
+                    with cur.copy(
+                        sql.SQL("COPY tmp_history_daily ({cols}) FROM STDIN").format(
+                            cols=sql.SQL(", ").join(
+                                [sql.Identifier(ac) for ac in agreed_cols]
+                            )
+                        )
+                    ) as copy:
+                        for row in res["data"]:
+                            corr_row = [row[cols_indexes[c]] for c in agreed_cols]
+                            copy.write_row(corr_row)
+                    for row in cur.execute("SELECT * FROM tmp_history_daily"):
+                        print(row)
+
         # print(f"{trade_date} loaded: received={n_rows}, upserted={rowcount}, missing={n_missing}")  # итог загрузки: три числа из задания
 
 
 def main(argv=None):
-    # res = parse_args()
+    res = parse_args()
     # load_day(res.date)
-    load_day(date(2026, 11, 16))
+    load_day(res.date)
 
 
 if __name__ == "__main__":

@@ -1,23 +1,28 @@
 import requests
 import time
 import datetime
-
+from pathlib import Path
 
 BASE_URL = "https://iss.moex.com/iss"
 
-RU_CA_FILE = "certs/Russian_Trusted_Root_CA.cer"
-
+RU_CA_FILE = Path(__file__).resolve().parent.parent / "certs" / "Russian_Trusted_Root_CA.cer"
 
 
 class IssPaginationError(Exception):
     """Ошибка при пагинации данных ISS"""
 
+
 class IssIntegrityError(Exception):
     """Ошибка договора с источником"""
 
+
 def get_session():
+    if not RU_CA_FILE.exists():
+        raise FileNotFoundError(
+            f"Файл сертификата минцифры не найден по пути {RU_CA_FILE}"
+        )
     session_iss = requests.Session()
-    session_iss.verify = RU_CA_FILE
+    session_iss.verify = str(RU_CA_FILE)
     return session_iss
 
 
