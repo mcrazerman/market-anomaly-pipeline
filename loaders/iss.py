@@ -10,7 +10,10 @@ RU_CA_FILE = "certs/Russian_Trusted_Root_CA.cer"
 
 
 class IssPaginationError(Exception):
-    """Ошибка при получении данных ISS"""
+    """Ошибка при пагинации данных ISS"""
+
+class IssIntegrityError(Exception):
+    """Ошибка договора с источником"""
 
 def get_session():
     session_iss = requests.Session()
