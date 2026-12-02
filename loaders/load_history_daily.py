@@ -9,7 +9,6 @@ from datetime import date
 from psycopg import sql
 
 
-
 def parse_date(value) -> date:
     try:
         return date.fromisoformat(value)
@@ -137,13 +136,12 @@ def load_day(trade_date: date):
                             ]
                         ),
                     )
-                    print(upsert_sql.as_string())
                     cur.execute(upsert_sql)
                     res_text += f"Затронуто UPSERT {cur.rowcount} строк"
     print(res_text)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None):
     res = parse_args()
     load_day(res.date)
 
