@@ -34,11 +34,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def load_day(trade_date: date):
+    res_text = ""
     with get_session() as session:
         res = fetch_history(session, trade_date, Decimal)
         if res["total"] == 0:
             print(f"{trade_date} пустой: TOTAL=0, нечего грузить")
             return
+        res_text += f"Получено {len(res["data"])} строк.\n"
         cols_indexes = {c.lower(): i for i, c in enumerate(res["columns"])}
         groups = defaultdict(int)
         for row in res["data"]:
@@ -81,38 +83,53 @@ def load_day(trade_date: date):
                         for row in res["data"]:
                             corr_row = [row[i] for i in order]
                             copy.write_row(corr_row)
-                    cur.execute("""insert into raw.history_daily (boardid, tradedate, shortname, secid, numtrades, value, open, low, high, legalcloseprice, waprice, close, volume, marketprice2, marketprice3, admittedquote, mp2valtrd, marketprice3tradesvalue, admittedvalue, waval, tradingsession, currencyid, trendclspr, trade_session_date)
-                    select boardid, tradedate, shortname, secid, numtrades, value, open, low, high, legalcloseprice, waprice, close, volume, marketprice2, marketprice3, admittedquote, mp2valtrd, marketprice3tradesvalue, admittedvalue, waval, tradingsession, currencyid, trendclspr, trade_session_date
-                    from tmp_history_daily
-                    on conflict (tradedate, secid) do update
-                    set boardid = EXCLUDED.boardid,
-                    shortname = EXCLUDED.shortname,
-                    numtrades = EXCLUDED.numtrades,
-                    value = EXCLUDED.value,
-                    open = EXCLUDED.open,
-                    low = EXCLUDED.low,
-                    high = EXCLUDED.high,
-                    legalcloseprice = EXCLUDED.legalcloseprice,
-                    waprice = EXCLUDED.waprice,
-                    close = EXCLUDED.close,
-                    volume = EXCLUDED.volume,
-                    marketprice2 = EXCLUDED.marketprice2,
-                    marketprice3 = EXCLUDED.marketprice3,
-                    admittedquote = EXCLUDED.admittedquote,
-                    mp2valtrd = EXCLUDED.mp2valtrd,
-                    marketprice3tradesvalue = EXCLUDED.marketprice3tradesvalue,
-                    admittedvalue = EXCLUDED.admittedvalue,
-                    waval = EXCLUDED.waval,
-                    tradingsession = EXCLUDED.tradingsession,
-                    currencyid = EXCLUDED.currencyid,
-                    trendclspr = EXCLUDED.trendclspr,
-                    trade_session_date = EXCLUDED.trade_session_date,
-                    loaded_at = now()
-                    where (raw.history_daily.boardid, raw.history_daily.shortname, raw.history_daily.numtrades, raw.history_daily.value, raw.history_daily.open, raw.history_daily.low, raw.history_daily.high, raw.history_daily.legalcloseprice, raw.history_daily.waprice, raw.history_daily.close, raw.history_daily.volume, raw.history_daily.marketprice2, raw.history_daily.marketprice3, raw.history_daily.admittedquote, raw.history_daily.mp2valtrd, raw.history_daily.marketprice3tradesvalue, raw.history_daily.admittedvalue, raw.history_daily.waval, raw.history_daily.tradingsession, raw.history_daily.currencyid, raw.history_daily.trendclspr, raw.history_daily.trade_session_date) is distinct from (EXCLUDED.boardid, EXCLUDED.shortname, EXCLUDED.numtrades, EXCLUDED.value, EXCLUDED.open, EXCLUDED.low, EXCLUDED.high, EXCLUDED.legalcloseprice, EXCLUDED.waprice, EXCLUDED.close, EXCLUDED.volume, EXCLUDED.marketprice2, EXCLUDED.marketprice3, EXCLUDED.admittedquote, EXCLUDED.mp2valtrd, EXCLUDED.marketprice3tradesvalue, EXCLUDED.admittedvalue, EXCLUDED.waval, EXCLUDED.tradingsession, EXCLUDED.currencyid, EXCLUDED.trendclspr, EXCLUDED.trade_session_date)""")
+                    cur.execute(
+                        """SELECT r.tradedate, r.secid
+                        FROM raw.history_daily AS r
+                        WHERE r.tradedate = %(d)s                      
+                        AND NOT EXISTS (                             
+                            SELECT 1 FROM tmp_history_daily AS s
+                            WHERE s.tradedate = r.tradedate AND s.secid = r.secid)""",
+                        {"d": trade_date.isoformat()},
+                    )
+                    lost_rows = cur.fetchall()
+                    if lost_rows:
+                        res_text += f"Из источника исчезли {len(lost_rows)} строк. Ключи: {', '.join([str(lr) for lr in lost_rows])}\n"
+                    cur.execute(
+                        """insert into raw.history_daily (boardid, tradedate, shortname, secid, numtrades, value, open, low, high, legalcloseprice, waprice, close, volume, marketprice2, marketprice3, admittedquote, mp2valtrd, marketprice3tradesvalue, admittedvalue, waval, tradingsession, currencyid, trendclspr, trade_session_date)
+                        select boardid, tradedate, shortname, secid, numtrades, value, open, low, high, legalcloseprice, waprice, close, volume, marketprice2, marketprice3, admittedquote, mp2valtrd, marketprice3tradesvalue, admittedvalue, waval, tradingsession, currencyid, trendclspr, trade_session_date
+                        from tmp_history_daily
+                        on conflict (tradedate, secid) do update
+                        set boardid = EXCLUDED.boardid,
+                        shortname = EXCLUDED.shortname,
+                        numtrades = EXCLUDED.numtrades,
+                        value = EXCLUDED.value,
+                        open = EXCLUDED.open,
+                        low = EXCLUDED.low,
+                        high = EXCLUDED.high,
+                        legalcloseprice = EXCLUDED.legalcloseprice,
+                        waprice = EXCLUDED.waprice,
+                        close = EXCLUDED.close,
+                        volume = EXCLUDED.volume,
+                        marketprice2 = EXCLUDED.marketprice2,
+                        marketprice3 = EXCLUDED.marketprice3,
+                        admittedquote = EXCLUDED.admittedquote,
+                        mp2valtrd = EXCLUDED.mp2valtrd,
+                        marketprice3tradesvalue = EXCLUDED.marketprice3tradesvalue,
+                        admittedvalue = EXCLUDED.admittedvalue,
+                        waval = EXCLUDED.waval,
+                        tradingsession = EXCLUDED.tradingsession,
+                        currencyid = EXCLUDED.currencyid,
+                        trendclspr = EXCLUDED.trendclspr,
+                        trade_session_date = EXCLUDED.trade_session_date,
+                        loaded_at = now()
+                        where (raw.history_daily.boardid, raw.history_daily.shortname, raw.history_daily.numtrades, raw.history_daily.value, raw.history_daily.open, raw.history_daily.low, raw.history_daily.high, raw.history_daily.legalcloseprice, raw.history_daily.waprice, raw.history_daily.close, raw.history_daily.volume, raw.history_daily.marketprice2, raw.history_daily.marketprice3, raw.history_daily.admittedquote, raw.history_daily.mp2valtrd, raw.history_daily.marketprice3tradesvalue, raw.history_daily.admittedvalue, raw.history_daily.waval, raw.history_daily.tradingsession, raw.history_daily.currencyid, raw.history_daily.trendclspr, raw.history_daily.trade_session_date) is distinct from (EXCLUDED.boardid, EXCLUDED.shortname, EXCLUDED.numtrades, EXCLUDED.value, EXCLUDED.open, EXCLUDED.low, EXCLUDED.high, EXCLUDED.legalcloseprice, EXCLUDED.waprice, EXCLUDED.close, EXCLUDED.volume, EXCLUDED.marketprice2, EXCLUDED.marketprice3, EXCLUDED.admittedquote, EXCLUDED.mp2valtrd, EXCLUDED.marketprice3tradesvalue, EXCLUDED.admittedvalue, EXCLUDED.waval, EXCLUDED.tradingsession, EXCLUDED.currencyid, EXCLUDED.trendclspr, EXCLUDED.trade_session_date)"""
+                    )
+                    res_text += f"Затронуто UPSERT {cur.rowcount} строк"
                     # for row in cur.execute("SELECT * FROM tmp_history_daily"):
                     #     print(row)
-
-        # print(f"{trade_date} loaded: received={n_rows}, upserted={rowcount}, missing={n_missing}")  # итог загрузки: три числа из задания
+    print(res_text)
+    # print(f"{trade_date} loaded: received={n_rows}, upserted={rowcount}, missing={n_missing}")  # итог загрузки: три числа из задания
 
 
 def main(argv=None):
