@@ -142,7 +142,7 @@ def load_day(trade_date: date):
 
 
 def main(argv: list[str] | None = None):
-    res = parse_args()
+    res = parse_args(argv)
     load_day(res.date)
 
 
