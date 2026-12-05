@@ -5,15 +5,20 @@ from loaders.iss import fetch_history, get_session, IssIntegrityError
 from loaders.db import get_conn
 import argparse
 import sys
-from datetime import date
+from datetime import date, datetime
 from psycopg import sql
+from zoneinfo import ZoneInfo
+
 
 
 def parse_date(value) -> date:
     try:
-        return date.fromisoformat(value)
+        dt = date.fromisoformat(value)
+        if dt > datetime.now(ZoneInfo("Europe/Moscow")).date():
+            raise argparse.ArgumentTypeError(f"Дата не может быть больше текущей по МСК")
+        return dt
     except ValueError:
-        raise argparse.ArgumentTypeError(f"ожидаю дату ГГГГ-ММ-ДД, получил {value!r}")
+        raise argparse.ArgumentTypeError(f"ожидаю дату в формате ГГГГ-ММ-ДД, получил {value!r}")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -21,13 +26,38 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="load_history_daily",
         description="Загрузка дневной истории MOEX ISS в PostgreSQL",
     )
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
         "--date",
+        nargs=1,
         type=parse_date,
-        required=True,
-        help="торговая дата в формате ГГГГ-ММ-ДД",
+        help="Выгрузка за одну торговую дату в формате ГГГГ-ММ-ДД",
     )
-    return parser.parse_args(argv)
+    group.add_argument(
+        "--backfill",
+        nargs=2,
+        type=parse_date,
+        metavar=("FROM", "TO"),
+        help="Диапазон дат для backfill"
+    )
+    group.add_argument(
+        "--inc",
+        action="store_true",
+        help="Автоматическая инкрементальная загрузка"
+    )
+    group.add_argument(
+        "--rec",
+        nargs=1,
+        type=str,
+        metavar="RUN_ID",
+        help="Восстановление после сбоя"
+    )
+    args = parser.parse_args(argv)
+    if args.backfill is not None:
+        start, end = args.backfill
+        if start > end:
+            parser.error("Дата начала backfill не может быть больше даты конца backfill")
+    return args
 
 
 def load_day(trade_date: date):
@@ -143,7 +173,7 @@ def load_day(trade_date: date):
 
 def main(argv: list[str] | None = None):
     res = parse_args(argv)
-    load_day(res.date)
+    # load_day(res.date)
 
 
 if __name__ == "__main__":
