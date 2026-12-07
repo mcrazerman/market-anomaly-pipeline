@@ -29,7 +29,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
         "--date",
-        nargs=1,
         type=parse_date,
         help="Выгрузка за одну торговую дату в формате ГГГГ-ММ-ДД",
     )
@@ -47,7 +46,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     group.add_argument(
         "--rec",
-        nargs=1,
         type=str,
         metavar="RUN_ID",
         help="Восстановление после сбоя"
