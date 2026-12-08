@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 load_dotenv()
 
-class ConfigError(ValueError):
+class ConfigError(Exception):
     """Некорректная или отсутствующая конфигурация."""
 
 
@@ -22,8 +22,8 @@ def get_history_config() -> HistoryConfig:
     try:
         history_start_dt = date.fromisoformat(os.environ[history_start_dt_var_name])
     except KeyError as err:
-        raise KeyError(
-            f"Переменная {history_start_dt_var_name} отсутствует в .env -> Добавь её!"
+        raise ConfigError(
+            f"Отсутствует переменная окружения {history_start_dt_var_name}"
         ) from err
     except ValueError as err:
         raise ConfigError(
@@ -33,8 +33,8 @@ def get_history_config() -> HistoryConfig:
     try:
         history_lookbk_days = int(os.environ[history_lookback_days_var_name])
     except KeyError as err:
-        raise KeyError(
-            f"Переменная {history_lookback_days_var_name} отсутствует в .env -> Добавь её!"
+        raise ConfigError(
+            f"Отсутствует переменная окружения {history_lookback_days_var_name}"
         ) from err
     except ValueError as err:
         raise ConfigError(
