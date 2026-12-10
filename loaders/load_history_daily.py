@@ -10,15 +10,18 @@ from psycopg import sql
 from zoneinfo import ZoneInfo
 
 
-
 def parse_date(value) -> date:
     try:
         dt = date.fromisoformat(value)
         if dt > datetime.now(ZoneInfo("Europe/Moscow")).date():
-            raise argparse.ArgumentTypeError(f"Дата не может быть больше текущей по МСК")
+            raise argparse.ArgumentTypeError(
+                f"Дата не может быть больше текущей по МСК"
+            )
         return dt
     except ValueError:
-        raise argparse.ArgumentTypeError(f"ожидаю дату в формате ГГГГ-ММ-ДД, получил {value!r}")
+        raise argparse.ArgumentTypeError(
+            f"ожидаю дату в формате ГГГГ-ММ-ДД, получил {value!r}"
+        )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -34,27 +37,36 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     group.add_argument(
         "--backfill",
-        nargs=2,
+        nargs="*",
         type=parse_date,
-        metavar=("FROM", "TO"),
-        help="Диапазон дат для backfill"
+        metavar="DATE",
+        help="Диапазон дат для backfill",
     )
     group.add_argument(
-        "--inc",
+        "--inc", action="store_true", help="Автоматическая инкрементальная загрузка"
+    )
+    group.add_argument(
+        "--rec", type=str, metavar="RUN_ID", help="Восстановление после сбоя"
+    )
+    parser.add_argument(
+        "--missing-only",
         action="store_true",
-        help="Автоматическая инкрементальная загрузка"
-    )
-    group.add_argument(
-        "--rec",
-        type=str,
-        metavar="RUN_ID",
-        help="Восстановление после сбоя"
+        help="Дополнительный параметр backfill <FROM> <TO> --missing-only для загрузки только пропущенных дата в рамках диапазона",
     )
     args = parser.parse_args(argv)
     if args.backfill is not None:
-        start, end = args.backfill
-        if start > end:
-            parser.error("Дата начала backfill не может быть больше даты конца backfill")
+        if len(args.backfill) not in (0, 2):
+            parser.error("--backfill принимает либо 0, либо 2 даты")
+        if len(args.backfill) == 2:
+            start, end = args.backfill
+            if start > end:
+                parser.error("Дата начала backfill не может быть больше даты конца")
+    if args.missing_only and not (
+            args.backfill is not None and len(args.backfill) == 2
+        ):
+            parser.error(
+                "--missing-only используется только в связке c backfill <FROM> <TO>"
+            )
     return args
 
 
