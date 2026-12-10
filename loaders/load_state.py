@@ -4,8 +4,6 @@ from loaders.db import get_conn
 
 
 def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[date]:
-    if date_from > date_to:
-        raise Exception(f"Параметр {date_from=} не может быть больше {date_to=}")
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -20,8 +18,8 @@ def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[
                 from etl.loaded_dates ld 
                 where ld.loader_name = %(loader_name)s
                     and ld.trade_date = c.day
-            order by trade_date
-            )""",
+            )
+            order by trade_date""",
                 {
                     "date_from": date_from,
                     "date_to": date_to,
