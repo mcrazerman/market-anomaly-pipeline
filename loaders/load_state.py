@@ -1,6 +1,12 @@
-from datetime import date
+from datetime import date, datetime
 
 from loaders.db import get_conn
+
+from psycopg import Cursor
+
+
+class UpdateError(Exception):
+    """Логическая ошибка обновления данных в БД"""
 
 
 def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[date]:
@@ -63,3 +69,31 @@ def create_run(
                     [(run_id, dt) for dt in planned_dates],
                 )
     return run_id
+
+
+def mark_date_success(
+    cur: Cursor,
+    run_id: int,
+    trade_date: date,
+    started_at: datetime,
+    rows_fetched: int,
+    rows_affected: int,
+) -> None:
+    cur.execute(
+        """update etl.load_run_dates lrd 
+        set status = 'SUCCESS',
+            started_at = %s,
+            finished_at = clock_timestamp(),
+            rows_fetched = %s,
+            rows_affected = %s,
+            error_message = null
+        where lrd.run_id = %s
+            and lrd.trade_date = %s
+            and lrd.status in ('PENDING', 'FAILED')""",
+        (started_at, rows_fetched, rows_affected, run_id, trade_date),
+    )
+    if cur.rowcount != 1:
+        raise UpdateError(
+            f"Не удалось обновить журнал etl.load_run_dates за {trade_date=}"
+            f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
+        )
