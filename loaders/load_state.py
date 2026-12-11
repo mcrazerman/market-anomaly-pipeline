@@ -28,3 +28,38 @@ def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[
             )
             rows = cur.fetchall()
             return [r[0] for r in rows]
+
+
+def create_run(
+    loader_name: str,
+    mode: str,
+    date_from: date,
+    date_to: date,
+    planned_dates: list[date],
+) -> int:
+    if not planned_dates:
+        raise ValueError(f"planned_dates не может быть пустым")
+    for dt in planned_dates:
+        if not date_from <= dt <= date_to:
+            raise ValueError(
+                f"Дата {dt=} из planned_dates лежит за пределами диапазона [{date_from}; {date_to}]"
+            )
+    with get_conn() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """insert into etl.load_runs (loader_name, mode, date_from, date_to)
+                    values (%s, %s, %s, %s)
+                    returning run_id""",
+                    (loader_name, mode, date_from, date_to),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise RuntimeError("Не удалось получить run_id")
+                run_id = row[0]
+                cur.executemany(
+                    """insert into etl.load_run_dates (run_id, trade_date)
+                    values (%s, %s)""",
+                    [(run_id, dt) for dt in planned_dates],
+                )
+    return run_id
