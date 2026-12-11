@@ -30,15 +30,13 @@ class LoadPlan:
     planned_dates: list[date]
 
 
-def build_load_plan(args: argparse.Namespace) -> LoadPlan:
+def build_load_plan(args: argparse.Namespace) -> LoadPlan | None:
     if args.date is not None:
         load_plan = LoadPlan("BACKFILL", args.date, args.date, [args.date])
     elif args.inc:
         lookback_days = get_history_lookback_days()
         date_to = datetime.now(ZoneInfo("Europe/Moscow")).date() - timedelta(days=1)
-        date_from = (
-            date_to if lookback_days == 0 else date_to - timedelta(days=lookback_days)
-        )
+        date_from = date_to - timedelta(days=lookback_days)
         load_plan = LoadPlan(
             "INCREMENTAL", date_from, date_to, list(daterange(date_from, date_to))
         )
@@ -75,6 +73,8 @@ def build_load_plan(args: argparse.Namespace) -> LoadPlan:
                     )
             case _:
                 raise ValueError(f"Непредвиденное кол-во аргументов backfill")
+    else:
+        return None
     return load_plan
 
 
