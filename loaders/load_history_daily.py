@@ -5,9 +5,77 @@ from loaders.iss import fetch_history, get_session, IssIntegrityError
 from loaders.db import get_conn
 import argparse
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from psycopg import sql
 from zoneinfo import ZoneInfo
+from dataclasses import dataclass
+from loaders.config import get_history_lookback_days, get_history_start_date
+from loaders.load_state import get_missing_dates
+
+DAILY_HISTORY_LOADER_NAME = "history_daily"
+
+
+def daterange(start: date, end: date, step=timedelta(days=1)):
+    current = start
+    while current <= end:
+        yield current
+        current += step
+
+
+@dataclass(frozen=True)
+class LoadPlan:
+    mode: str
+    date_from: date
+    date_to: date
+    planned_dates: list[date]
+
+
+def build_load_plan(args: argparse.Namespace) -> LoadPlan:
+    if args.date is not None:
+        load_plan = LoadPlan("BACKFILL", args.date, args.date, [args.date])
+    elif args.inc:
+        lookback_days = get_history_lookback_days()
+        date_to = datetime.now(ZoneInfo("Europe/Moscow")).date() - timedelta(days=1)
+        date_from = (
+            date_to if lookback_days == 0 else date_to - timedelta(days=lookback_days)
+        )
+        load_plan = LoadPlan(
+            "INCREMENTAL", date_from, date_to, list(daterange(date_from, date_to))
+        )
+    elif args.backfill is not None:
+        match len(args.backfill):
+            case 0:
+                date_from = get_history_start_date()
+                date_to = datetime.now(ZoneInfo("Europe/Moscow")).date() - timedelta(
+                    days=1
+                )
+                load_plan = LoadPlan(
+                    "BACKFILL",
+                    date_from,
+                    date_to,
+                    get_missing_dates(DAILY_HISTORY_LOADER_NAME, date_from, date_to),
+                )
+            case 2:
+                date_from, date_to = args.backfill
+                if args.missing_only:
+                    load_plan = LoadPlan(
+                        "BACKFILL",
+                        date_from,
+                        date_to,
+                        get_missing_dates(
+                            DAILY_HISTORY_LOADER_NAME, date_from, date_to
+                        ),
+                    )
+                else:
+                    load_plan = LoadPlan(
+                        "BACKFILL",
+                        date_from,
+                        date_to,
+                        list(daterange(date_from, date_to)),
+                    )
+            case _:
+                raise ValueError(f"Непредвиденное кол-во аргументов backfill")
+    return load_plan
 
 
 def parse_date(value) -> date:
@@ -62,11 +130,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             if start > end:
                 parser.error("Дата начала backfill не может быть больше даты конца")
     if args.missing_only and not (
-            args.backfill is not None and len(args.backfill) == 2
-        ):
-            parser.error(
-                "--missing-only используется только в связке c backfill <FROM> <TO>"
-            )
+        args.backfill is not None and len(args.backfill) == 2
+    ):
+        parser.error(
+            "--missing-only используется только в связке c backfill <FROM> <TO>"
+        )
     return args
 
 
@@ -182,7 +250,9 @@ def load_day(trade_date: date):
 
 
 def main(argv: list[str] | None = None):
-    res = parse_args(argv)
+    args = parse_args(argv)
+    load_plan = build_load_plan(args)
+    print(repr(load_plan))
     # load_day(res.date)
 
 
