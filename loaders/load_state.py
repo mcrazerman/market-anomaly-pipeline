@@ -94,6 +94,32 @@ def mark_date_success(
     )
     if cur.rowcount != 1:
         raise UpdateError(
-            f"Не удалось обновить журнал etl.load_run_dates за {trade_date=}"
+            f"Failed to update load date status "
             f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
         )
+
+
+def mark_date_failed(
+    run_id: int, trade_date: date, started_at: datetime, error_message: str
+) -> None:
+    with get_conn() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """update etl.load_run_dates lrd 
+                    set status = 'FAILED',
+                        started_at = %s,
+                        finished_at = clock_timestamp(),
+                        rows_fetched = null,
+                        rows_affected = null,
+                        error_message = %s
+                    where lrd.run_id = %s
+                        and lrd.trade_date = %s 
+                        and lrd.status in ('FAILED', 'PENDING')""",
+                    (started_at, error_message, run_id, trade_date),
+                )
+                if cur.rowcount != 1:
+                    raise UpdateError(
+                        f"Failed to update load date status "
+                        f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
+                    )
