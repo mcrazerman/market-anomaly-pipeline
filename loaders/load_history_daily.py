@@ -10,7 +10,7 @@ from psycopg import sql
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass
 from loaders.config import get_history_lookback_days, get_history_start_date
-from loaders.load_state import get_missing_dates
+from loaders.load_state import get_missing_dates, mark_date_success
 
 DAILY_HISTORY_LOADER_NAME = "history_daily"
 
@@ -138,12 +138,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def load_day(trade_date: date):
+def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
     res_text = ""
     with get_session() as session:
         res = fetch_history(session, trade_date, Decimal)
         if res["total"] == 0:
-            print(f"{trade_date} пустой: TOTAL=0, нечего грузить")
+            with get_conn() as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        mark_date_success(cur, run_id, trade_date, started_at, 0, 0)
+            print(f"{trade_date}: получено 0 строк. Raw-данные не изменены")
             return
         res_text += f"Получено {len(res["data"])} строк.\n"
         cols_indexes = {c.lower(): i for i, c in enumerate(res["columns"])}
@@ -245,7 +249,9 @@ def load_day(trade_date: date):
                         ),
                     )
                     cur.execute(upsert_sql)
-                    res_text += f"Затронуто UPSERT {cur.rowcount} строк"
+                    rows_upserted = cur.rowcount
+                    res_text += f"Затронуто UPSERT {rows_upserted} строк"
+                    mark_date_success(cur, run_id, trade_date, started_at, res["total"], rows_upserted)
     print(res_text)
 
 
