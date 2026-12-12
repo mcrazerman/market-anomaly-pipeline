@@ -5,12 +5,12 @@ from loaders.iss import fetch_history, get_session, IssIntegrityError
 from loaders.db import get_conn
 import argparse
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from psycopg import sql
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass
 from loaders.config import get_history_lookback_days, get_history_start_date
-from loaders.load_state import get_missing_dates, mark_date_success
+from loaders.load_state import get_missing_dates, mark_date_success, mark_date_failed
 
 DAILY_HISTORY_LOADER_NAME = "history_daily"
 
@@ -91,6 +91,14 @@ def parse_date(value) -> date:
             f"ожидаю дату в формате ГГГГ-ММ-ДД, получил {value!r}"
         )
 
+def process_dates(run_id: int, planned_dates: list[date]) -> None:
+    for dt in planned_dates:
+        started_at = datetime.now(timezone.utc)
+        try:
+            load_day(run_id, dt, started_at)
+        except Exception as e:
+            error_message = f"{type(e).__name__}: {e}"
+            mark_date_failed(run_id, dt, started_at, error_message)
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
