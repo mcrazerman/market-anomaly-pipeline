@@ -2,6 +2,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from loaders.iss import fetch_history, get_session, IssIntegrityError
+from loaders.db import get_conn
 import argparse
 import sys
 from datetime import date, datetime, timedelta, timezone
