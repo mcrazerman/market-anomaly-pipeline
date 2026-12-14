@@ -12,6 +12,8 @@ class DBUpdateError(Exception):
 class DBIntegrityError(Exception):
     """Нарушение целостности данных"""
 
+class DBEmptyCursorError(Exception):
+    """Ошибка пустого курсора"""
 
 def get_conn() -> psycopg.Connection:
     return psycopg.connect(

@@ -1,9 +1,13 @@
 from datetime import date, datetime
 
-from loaders.db import get_conn, DBIntegrityError, DBUpdateError
+from loaders.db import get_conn, DBIntegrityError, DBUpdateError, DBEmptyCursorError
 
 from psycopg import Cursor
 from psycopg.rows import dict_row
+
+
+class RecoveryError(Exception):
+    """Ошибка восстановления загрузки данных"""
 
 
 def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[date]:
@@ -158,3 +162,38 @@ def finalize_run(run_id: int) -> str:
                         f"Для {run_id=} не удалось обновить запись в журнале etl.load_runs"
                     )
     return load_status
+
+
+def get_recovery_dates(
+    run_id: int,
+    loader_name: str,
+) -> list[date]:
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """select loader_name, status
+                from etl.load_runs lr
+                where lr.run_id = %s""",
+                (run_id,),
+            )
+            res = cur.fetchone()
+            if res is None:
+                raise RecoveryError(f"В журнале нет записи c {run_id=}")
+            elif res[0] != loader_name:
+                raise RecoveryError(
+                    f"Recovery rejected, {run_id=}, expected loader={loader_name}, actual loader=({res[0]})"
+                )
+            elif res[1] == "SUCCESS":
+                raise RecoveryError(f"Данный запуск не требует восстановления")
+            else:
+
+                cur.execute(
+                    """select lrd.trade_date 
+                    from etl.load_run_dates lrd 
+                    where lrd.run_id = %s
+                        and lrd.status in ('PENDING','FAILED')
+                    order by lrd.trade_date""",
+                    (run_id,),
+                )
+                res = cur.fetchall()
+                return [row[0] for row in res]
