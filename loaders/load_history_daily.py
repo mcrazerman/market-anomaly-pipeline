@@ -2,24 +2,22 @@ from collections import defaultdict
 from decimal import Decimal
 
 from loaders.iss import fetch_history, get_session, IssIntegrityError
-from loaders.db import get_conn
+from loaders.db import get_conn, DBUpdateError, DBIntegrityError
 import argparse
 import sys
 from datetime import date, datetime, timedelta, timezone
 from psycopg import sql
+from psycopg.rows import dict_row
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass
 from loaders.config import get_history_lookback_days, get_history_start_date
-from loaders.load_state import get_missing_dates, mark_date_success, mark_date_failed
+from loaders.load_state import (
+    get_missing_dates,
+    mark_date_success,
+    mark_date_failed,
+)
 
 DAILY_HISTORY_LOADER_NAME = "history_daily"
-
-
-def daterange(start: date, end: date, step=timedelta(days=1)):
-    current = start
-    while current <= end:
-        yield current
-        current += step
 
 
 @dataclass(frozen=True)
@@ -28,6 +26,13 @@ class LoadPlan:
     date_from: date
     date_to: date
     planned_dates: list[date]
+
+
+def daterange(start: date, end: date, step=timedelta(days=1)):
+    current = start
+    while current <= end:
+        yield current
+        current += step
 
 
 def build_load_plan(args: argparse.Namespace) -> LoadPlan | None:
@@ -91,6 +96,7 @@ def parse_date(value) -> date:
             f"ожидаю дату в формате ГГГГ-ММ-ДД, получил {value!r}"
         )
 
+
 def process_dates(run_id: int, planned_dates: list[date]) -> None:
     for dt in planned_dates:
         started_at = datetime.now(timezone.utc)
@@ -99,6 +105,39 @@ def process_dates(run_id: int, planned_dates: list[date]) -> None:
         except Exception as e:
             error_message = f"{type(e).__name__}: {e}"
             mark_date_failed(run_id, dt, started_at, error_message)
+
+
+def finalize_run(run_id: str) -> str:
+    with get_conn(row_factory=dict_row) as conn:  # type: ignore
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """select count(*) as dates_cnt,
+                        count(*) filter (where lrd.status='SUCCESS') as dates_success_cnt
+                    from etl.load_run_dates lrd 
+                    where lrd.run_id = %s""",
+                    (run_id,),
+                )
+                counts = cur.fetchone()
+                if counts["dates_cnt"] == 0:  # type: ignore
+                    raise DBIntegrityError(
+                        f"Для {run_id=} отсутствуют записи в таблице etl.load_run_dates"
+                    )
+                load_status = "SUCCESS" if counts["dates_cnt"] == counts["dates_success_cnt"] else "FAILED"  # type: ignore
+                cur.execute(
+                    """update etl.load_runs lr 
+                    set status = %s,
+                        finished_at = clock_timestamp()
+                    where lr.run_id = %s
+                        and lr.status = 'RUNNING'""",
+                    (load_status, run_id),  # type: ignore
+                )
+                if cur.rowcount != 1:
+                    raise DBUpdateError(
+                        f"Для {run_id=} не удалось обновить запись в журнале etl.load_runs"
+                    )
+    return load_status  # type: ignore
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -259,7 +298,9 @@ def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
                     cur.execute(upsert_sql)
                     rows_upserted = cur.rowcount
                     res_text += f"Затронуто UPSERT {rows_upserted} строк"
-                    mark_date_success(cur, run_id, trade_date, started_at, res["total"], rows_upserted)
+                    mark_date_success(
+                        cur, run_id, trade_date, started_at, res["total"], rows_upserted
+                    )
     print(res_text)
 
 

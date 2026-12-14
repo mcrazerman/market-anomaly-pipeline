@@ -1,12 +1,10 @@
 from datetime import date, datetime
 
-from loaders.db import get_conn
+from loaders.db import get_conn, DBIntegrityError, DBUpdateError
 
 from psycopg import Cursor
 
 
-class UpdateError(Exception):
-    """Логическая ошибка обновления данных в БД"""
 
 
 def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[date]:
@@ -93,7 +91,7 @@ def mark_date_success(
         (started_at, rows_fetched, rows_affected, run_id, trade_date),
     )
     if cur.rowcount != 1:
-        raise UpdateError(
+        raise DBUpdateError(
             f"Failed to update load date status "
             f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
         )
@@ -119,7 +117,7 @@ def mark_date_failed(
                     (started_at, error_message, run_id, trade_date),
                 )
                 if cur.rowcount != 1:
-                    raise UpdateError(
+                    raise DBUpdateError(
                         f"Failed to update load date status "
                         f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
                     )
