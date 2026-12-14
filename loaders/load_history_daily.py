@@ -7,7 +7,6 @@ import argparse
 import sys
 from datetime import date, datetime, timedelta, timezone
 from psycopg import sql
-from psycopg.rows import dict_row
 from zoneinfo import ZoneInfo
 from dataclasses import dataclass
 from loaders.config import get_history_lookback_days, get_history_start_date
@@ -105,38 +104,6 @@ def process_dates(run_id: int, planned_dates: list[date]) -> None:
         except Exception as e:
             error_message = f"{type(e).__name__}: {e}"
             mark_date_failed(run_id, dt, started_at, error_message)
-
-
-def finalize_run(run_id: str) -> str:
-    with get_conn(row_factory=dict_row) as conn:  # type: ignore
-        with conn.transaction():
-            with conn.cursor() as cur:
-                cur.execute(
-                    """select count(*) as dates_cnt,
-                        count(*) filter (where lrd.status='SUCCESS') as dates_success_cnt
-                    from etl.load_run_dates lrd 
-                    where lrd.run_id = %s""",
-                    (run_id,),
-                )
-                counts = cur.fetchone()
-                if counts["dates_cnt"] == 0:  # type: ignore
-                    raise DBIntegrityError(
-                        f"Для {run_id=} отсутствуют записи в таблице etl.load_run_dates"
-                    )
-                load_status = "SUCCESS" if counts["dates_cnt"] == counts["dates_success_cnt"] else "FAILED"  # type: ignore
-                cur.execute(
-                    """update etl.load_runs lr 
-                    set status = %s,
-                        finished_at = clock_timestamp()
-                    where lr.run_id = %s
-                        and lr.status = 'RUNNING'""",
-                    (load_status, run_id),  # type: ignore
-                )
-                if cur.rowcount != 1:
-                    raise DBUpdateError(
-                        f"Для {run_id=} не удалось обновить запись в журнале etl.load_runs"
-                    )
-    return load_status  # type: ignore
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

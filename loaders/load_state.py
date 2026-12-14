@@ -3,8 +3,7 @@ from datetime import date, datetime
 from loaders.db import get_conn, DBIntegrityError, DBUpdateError
 
 from psycopg import Cursor
-
-
+from psycopg.rows import dict_row
 
 
 def get_missing_dates(loader_name: str, date_from: date, date_to: date) -> list[date]:
@@ -121,3 +120,41 @@ def mark_date_failed(
                         f"Failed to update load date status "
                         f"{run_id=}, {trade_date=}, rowcount={cur.rowcount}"
                     )
+
+
+def finalize_run(run_id: int) -> str:
+    with get_conn() as conn:
+        with conn.transaction():
+            with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute(
+                    """select count(*) as dates_cnt,
+                        count(*) filter (where lrd.status='SUCCESS') as dates_success_cnt
+                    from etl.load_run_dates lrd 
+                    where lrd.run_id = %s""",
+                    (run_id,),
+                )
+                counts = cur.fetchone()
+                if counts is None:
+                    raise DBIntegrityError("Failed to retrieve load run statistics")
+                if counts["dates_cnt"] == 0:
+                    raise DBIntegrityError(
+                        f"Для {run_id=} отсутствуют записи в таблице etl.load_run_dates"
+                    )
+                load_status = (
+                    "SUCCESS"
+                    if counts["dates_cnt"] == counts["dates_success_cnt"]
+                    else "FAILED"
+                )
+                cur.execute(
+                    """update etl.load_runs lr 
+                    set status = %s,
+                        finished_at = clock_timestamp()
+                    where lr.run_id = %s
+                        and lr.status = 'RUNNING'""",
+                    (load_status, run_id),
+                )
+                if cur.rowcount != 1:
+                    raise DBUpdateError(
+                        f"Для {run_id=} не удалось обновить запись в журнале etl.load_runs"
+                    )
+    return load_status
