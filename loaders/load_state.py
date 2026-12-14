@@ -197,3 +197,22 @@ def get_recovery_dates(
                 )
                 res = cur.fetchall()
                 return [row[0] for row in res]
+
+
+def prepare_recovery(run_id: int, loader_name: str) -> None:
+    with get_conn() as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """update etl.load_runs lr 
+                    set status = 'RUNNING',
+                        finished_at = null 
+                    where lr.run_id = %s
+                        and lr.loader_name = %s
+                        and lr.status in ('RUNNING', 'FAILED')""",
+                    (run_id, loader_name),
+                )
+                if cur.rowcount != 1:
+                    raise DBUpdateError(
+                        f"Failed to prepare recovery: {run_id=}, {loader_name=}, rowcount={cur.rowcount}"
+                    )
