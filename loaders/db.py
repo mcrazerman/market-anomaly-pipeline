@@ -1,5 +1,4 @@
 import psycopg
-from psycopg.rows import RowFactory, TupleRow
 import os
 from dotenv import load_dotenv
 
