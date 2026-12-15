@@ -114,31 +114,31 @@ def process_dates(run_id: int, planned_dates: list[date]) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="load_history_daily",
-        description="Загрузка дневной истории MOEX ISS в PostgreSQL",
+        description="Loading daily history from MOEX ISS into PostgreSQL",
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
         "--date",
         type=parse_date,
-        help="Выгрузка за одну торговую дату в формате ГГГГ-ММ-ДД",
+        help="Data export for a single trading date in YYYY-MM-DD format",
     )
     group.add_argument(
         "--backfill",
         nargs="*",
         type=parse_date,
         metavar="DATE",
-        help="Диапазон дат для backfill",
+        help="Date range for backfill",
     )
     group.add_argument(
-        "--inc", action="store_true", help="Автоматическая инкрементальная загрузка"
+        "--inc", action="store_true", help="Auto-incremental loading"
     )
     group.add_argument(
-        "--rec", type=int, metavar="RUN_ID", help="Восстановление после сбоя"
+        "--rec", type=int, metavar="RUN_ID", help="Recovery after loading failure"
     )
     parser.add_argument(
         "--missing-only",
         action="store_true",
-        help="Дополнительный параметр backfill <FROM> <TO> --missing-only для загрузки только пропущенных дата в рамках диапазона",
+        help="Additional parameter `backfill <FROM> <TO> --missing-only` is for loading only missing data within a given date range",
     )
     args = parser.parse_args(argv)
     if args.backfill is not None:
@@ -147,12 +147,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if len(args.backfill) == 2:
             start, end = args.backfill
             if start > end:
-                parser.error("Дата начала backfill не может быть больше даты конца")
+                parser.error("The backfill start date cannot be later than the end date")
     if args.missing_only and not (
         args.backfill is not None and len(args.backfill) == 2
     ):
         parser.error(
-            "--missing-only используется только в связке c backfill <FROM> <TO>"
+            "--missing-only is used only in conjunction with backfill <FROM> <TO>"
         )
     if args.rec is not None:
         if not 1 <= args.rec <= BIGINT_MAX:
