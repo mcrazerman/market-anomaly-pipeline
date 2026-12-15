@@ -171,7 +171,7 @@ def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
                         mark_date_success(cur, run_id, trade_date, started_at, 0, 0)
             print(f"{trade_date}: получено 0 строк. Raw-данные не изменены")
             return
-        res_text += f"Получено {len(res["data"])} строк.\n"
+        res_text += f"{trade_date}: получено {len(res["data"])} строк."
         cols_indexes = {c.lower(): i for i, c in enumerate(res["columns"])}
         groups = defaultdict(int)
         for row in res["data"]:
@@ -226,13 +226,13 @@ def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
                         (trade_date,),
                     )
                     lost_rows = cur.fetchall()
-                    res_text += f"Из источника исчезли {len(lost_rows)} строк."
+                    res_text += f", из источника исчезли {len(lost_rows)} строк."
                     if lost_rows:
                         res_text += (
                             f" Ключи: {', '.join([str(lr) for lr in lost_rows])}\n"
                         )
-                    else:
-                        res_text += "\n"
+                    # else:
+                    #     res_text += "\n"
                     set_cols = [
                         ac for ac in agreed_cols if ac not in ("tradedate", "secid")
                     ]
@@ -272,7 +272,7 @@ def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
                     )
                     cur.execute(upsert_sql)
                     rows_upserted = cur.rowcount
-                    res_text += f"Затронуто UPSERT {rows_upserted} строк"
+                    res_text += f", затронуто UPSERT {rows_upserted} строк"
                     mark_date_success(
                         cur, run_id, trade_date, started_at, res["total"], rows_upserted
                     )
