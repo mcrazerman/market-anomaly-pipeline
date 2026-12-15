@@ -45,11 +45,11 @@ def create_run(
     planned_dates: list[date],
 ) -> int:
     if not planned_dates:
-        raise ValueError(f"planned_dates не может быть пустым")
+        raise ValueError(f"planned_dates cannot be empty")
     for dt in planned_dates:
         if not date_from <= dt <= date_to:
             raise ValueError(
-                f"Дата {dt=} из planned_dates лежит за пределами диапазона [{date_from}; {date_to}]"
+                f"Date {dt=} from planned_dates is outside boundaries [{date_from}; {date_to}]"
             )
     with get_conn() as conn:
         with conn.transaction():
@@ -62,7 +62,7 @@ def create_run(
                 )
                 row = cur.fetchone()
                 if row is None:
-                    raise RuntimeError("Не удалось получить run_id")
+                    raise RuntimeError("Failed to get run_id")
                 run_id = row[0]
                 cur.executemany(
                     """insert into etl.load_run_dates (run_id, trade_date)
@@ -178,15 +178,14 @@ def get_recovery_dates(
             )
             res = cur.fetchone()
             if res is None:
-                raise RecoveryError(f"В журнале нет записи c {run_id=}")
+                raise RecoveryError(f"Record with {run_id=} doesn't exist in db")
             elif res[0] != loader_name:
                 raise RecoveryError(
                     f"Recovery rejected, {run_id=}, expected loader={loader_name}, actual loader=({res[0]})"
                 )
             elif res[1] == "SUCCESS":
-                raise RecoveryError(f"Данный запуск не требует восстановления")
+                raise RecoveryError(f"This run({run_id}) doesn't need a recovery")
             else:
-
                 cur.execute(
                     """select lrd.trade_date 
                     from etl.load_run_dates lrd 

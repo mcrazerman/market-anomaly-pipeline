@@ -14,9 +14,14 @@ from loaders.load_state import (
     get_missing_dates,
     mark_date_success,
     mark_date_failed,
+    create_run,
+    finalize_run,
+    get_recovery_dates,
+    prepare_recovery,
 )
 
 DAILY_HISTORY_LOADER_NAME = "history_daily"
+BIGINT_MAX = (1 << 63) - 1
 
 
 @dataclass(frozen=True)
@@ -34,7 +39,7 @@ def daterange(start: date, end: date, step=timedelta(days=1)):
         current += step
 
 
-def build_load_plan(args: argparse.Namespace) -> LoadPlan | None:
+def build_load_plan(args: argparse.Namespace) -> LoadPlan:
     if args.date is not None:
         load_plan = LoadPlan("BACKFILL", args.date, args.date, [args.date])
     elif args.inc:
@@ -78,7 +83,7 @@ def build_load_plan(args: argparse.Namespace) -> LoadPlan | None:
             case _:
                 raise ValueError(f"Непредвиденное кол-во аргументов backfill")
     else:
-        return None
+        raise NotImplementedError(f"Can't build plan for passed args")
     return load_plan
 
 
@@ -128,7 +133,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--inc", action="store_true", help="Автоматическая инкрементальная загрузка"
     )
     group.add_argument(
-        "--rec", type=str, metavar="RUN_ID", help="Восстановление после сбоя"
+        "--rec", type=int, metavar="RUN_ID", help="Восстановление после сбоя"
     )
     parser.add_argument(
         "--missing-only",
@@ -149,6 +154,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error(
             "--missing-only используется только в связке c backfill <FROM> <TO>"
         )
+    if args.rec is not None:
+        if not 1 <= args.rec <= BIGINT_MAX:
+            parser.error("--rec argument can't be less than 1 and more than 2**63-1")
     return args
 
 
@@ -271,11 +279,36 @@ def load_day(run_id: int, trade_date: date, started_at: datetime) -> None:
     print(res_text)
 
 
-def main(argv: list[str] | None = None):
+def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    load_plan = build_load_plan(args)
-    print(repr(load_plan))
-    # load_day(res.date)
+    if args.backfill is not None or args.date is not None or args.inc:
+        load_plan = build_load_plan(args)
+        if not load_plan.planned_dates:
+            print("No dates to load")
+            return 0
+        run_id = create_run(
+            DAILY_HISTORY_LOADER_NAME,
+            load_plan.mode,
+            load_plan.date_from,
+            load_plan.date_to,
+            load_plan.planned_dates,
+        )
+        planned_dates = load_plan.planned_dates
+    elif args.rec is not None:
+        run_id = args.rec
+        planned_dates = get_recovery_dates(run_id, DAILY_HISTORY_LOADER_NAME)
+        if not planned_dates:
+            print("No dates to load")
+        prepare_recovery(run_id, DAILY_HISTORY_LOADER_NAME)
+    else:
+        raise NotImplementedError(f"This args ({args}) are not implemented")
+    print(f"Launching {run_id=}")
+    process_dates(run_id, planned_dates)
+    fin_status = finalize_run(run_id)
+    if fin_status == "SUCCESS":
+        return 0
+    else:
+        return 1
 
 
 if __name__ == "__main__":
