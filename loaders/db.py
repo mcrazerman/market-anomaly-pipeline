@@ -5,6 +5,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+class DBUpdateError(Exception):
+    """Логическая ошибка обновления данных в БД"""
+
+
+class DBIntegrityError(Exception):
+    """Нарушение целостности данных"""
+
+class DBEmptyCursorError(Exception):
+    """Ошибка пустого курсора"""
+
 def get_conn() -> psycopg.Connection:
     return psycopg.connect(
         host=os.environ["PG_HOST"],

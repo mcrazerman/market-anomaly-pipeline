@@ -85,12 +85,3 @@ def fetch_history(session: requests.Session, date: datetime.date, parse_float=No
     if len(data) != total:
         raise IssPaginationError(f"Data not matches total => {len(data)} != {total}")
     return {"data": data, "columns": columns, "pages": page_count, "total": total}
-
-
-def daterange(
-    start: datetime.date, end: datetime.date, step=datetime.timedelta(days=1)
-):
-    current = start
-    while current <= end:
-        yield current
-        current += step
